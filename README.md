@@ -1,33 +1,37 @@
-# បង កក់ បកប្រែ — Khmer AI Dub Pro
+# បង កក់ បកប្រែ — Khmer AI Dub Pro V2
 
-This is a fresh starter project for an Android-first Khmer video translation app and a separate Node.js server.
+## Repository layout
+- `server/` Node.js + FFmpeg + Gemini API
+- `app/` Android-friendly web interface (PWA-ready)
+- `render.yaml` Render deployment blueprint
 
-## Included now
-- Express API with health check, large-file upload, job status, SRT retrieval, and MP4 download endpoints.
-- FFmpeg-based audio chunking for long videos.
-- Gemini key rotation for quota/rate-limit/API-key failures.
-- Khmer SRT generation and MP4 subtitle burn-in.
-- Render Docker deployment blueprint with persistent disk declaration.
+## Current working features
+- Upload video through the app interface
+- Server-side FFmpeg audio extraction and chunking
+- Gemini audio transcription/translation to Khmer SRT
+- Burn Khmer subtitles into an MP4
+- Job progress, SRT download, MP4 download
+- Multiple Gemini API keys are tried for eligible quota/rate-limit errors
 
-## Important current limitations
-- This first server build translates speech and burns Khmer subtitles into the video. It does **not yet** synthesize Khmer dubbed audio, detect/blur Chinese/English/Thai/Vietnamese/Japanese/Korean on-screen text, identify characters for male/female voices, or automatically place a story title. Those require additional OCR, TTS, speaker diarization, and compositing modules and must be added and tested before claiming the complete requested feature set.
-- Job metadata is currently in memory. For production and long jobs, add Redis/PostgreSQL-backed queue and durable job records; the local working directory must be on persistent storage. Render free instances are not suitable for 1–2 hour video processing.
-- Gemini audio request size and model limits vary. The chunk duration and file size need testing against the selected model and account quota. Key rotation only helps with eligible quota/rate-limit failures; it cannot bypass account limits or billing requirements.
-- This source package is not a compiled APK and has not been deployed. Deployment requires the user's own GitHub/Render account and Gemini API key(s).
-
-## Run locally
-1. Install Node.js 20+ and FFmpeg (or use Docker).
-2. Copy `.env.example` to `.env` and add Gemini API key(s).
-3. `npm install`
-4. `npm start`
-5. Check `http://localhost:10000/api/health`
-
-## API
-- `GET /api/health`
-- `POST /api/jobs` multipart form: `video` (file), `sourceLanguage` (`auto`, `Chinese`, `English`, etc.), `voice` (reserved for future TTS)
-- `GET /api/jobs/:id`
-- `GET /api/jobs/:id/subtitles`
-- `GET /api/jobs/:id/download`
+## Not yet implemented / must not be advertised as complete
+- Khmer speech synthesis / dubbed audio track
+- Speaker diarization and male/female voice assignment
+- OCR detection and automatic blur/masking of on-screen Chinese/English/Thai/Vietnamese/Japanese/Korean text
+- Automatic story-title detection and placement
+- Automatic 9:16 crop/export controls
+These need separate tested OCR, TTS, diarization, and video-compositing modules.
 
 ## Deploy on Render
-Create a new Web Service from this repository, choose Docker, set root directory `server`, attach persistent disk at `/var/data`, and add environment variables from `.env.example`. Set `GEMINI_API_KEYS` in Render Environment, never in the Android app. Use a paid instance with adequate memory, disk, and execution capacity for long videos.
+1. Create a Web Service from this repository.
+2. Runtime: Docker; Root Directory: `server`.
+3. Attach a persistent disk mounted at `/var/data`.
+4. Add `GEMINI_API_KEYS` in Render Environment (comma-separated keys). Never put keys in the Android app.
+5. Set `MAX_UPLOAD_BYTES`, `AUDIO_CHUNK_SECONDS`, and choose a paid instance with enough RAM/CPU/disk for long videos.
+6. Deploy and test `/api/health`.
+
+## Important
+- This source is not a compiled APK.
+- The app is a web app that can be opened on Android. A signed APK requires an Android wrapper/build pipeline and signing key.
+- Job state is currently in memory. For reliable multi-hour production jobs, add Redis/PostgreSQL durable queueing and restart recovery.
+- API key rotation does not bypass Google's account quota or billing limits.
+- Test with short videos before attempting 1–2 hour files.
