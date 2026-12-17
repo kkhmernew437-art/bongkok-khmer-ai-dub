@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: bongkok-khmer-ai-dub
+    runtime: docker
+    rootDir: server
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: bongkok-khmer-data
+      mountPath: /var/data
+      sizeGB: 20
