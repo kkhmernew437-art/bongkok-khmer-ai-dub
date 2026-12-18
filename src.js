@@ -120,6 +120,7 @@ function safeJob(job) {
   return {
     id: job.id,
     status: job.status,
+    stage: job.stage || job.status,
     progress: job.progress,
     message: job.message,
     error: job.error || null,
