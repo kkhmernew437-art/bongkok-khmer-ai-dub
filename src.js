@@ -19,7 +19,7 @@ const app = express();
 
 const PORT = process.env.PORT || 10000;
 
-const DATA_DIR = path.join(os.tmpdir(), 'bongkok-khmer-ai-dub');
+const DATA_DIR = process.env.DATA_DIR || path.join(os.tmpdir(), 'bongkok-khmer-ai-dub');
 const JOB_DIR = path.join(DATA_DIR, 'jobs');
 
 fs.mkdirSync(JOB_DIR, { recursive: true });
@@ -44,7 +44,7 @@ const execFileAsync = promisify(execFile);
 const upload = multer({
   dest: path.join(DATA_DIR, 'uploads'),
   limits: {
-    fileSize: 1024 * 1024 * 1024
+    fileSize: Number(process.env.MAX_UPLOAD_BYTES || 1024 * 1024 * 1024)
   }
 });
 
