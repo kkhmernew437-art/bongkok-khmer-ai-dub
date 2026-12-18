@@ -1,37 +1,31 @@
-# បង កក់ បកប្រែ — Khmer AI Dub Pro V2
+# Bongkok Khmer AI Dub
 
-## Repository layout
-- `server/` Node.js + FFmpeg + Gemini API
-- `app/` Android-friendly web interface (PWA-ready)
-- `render.yaml` Render deployment blueprint
+## Project files
+- `src.js`: Express API, Gemini transcription/translation, Khmer TTS, FFmpeg processing and job endpoints.
+- `index.html`: Android-friendly web interface.
+- `manifest.webmanifest`: PWA metadata.
+- `Dockerfile`: installs FFmpeg and Khmer fonts for Render.
 
-## Current working features
-- Upload video through the app interface
-- Server-side FFmpeg audio extraction and chunking
-- Gemini audio transcription/translation to Khmer SRT
-- Burn Khmer subtitles into an MP4
-- Job progress, SRT download, MP4 download
-- Multiple Gemini API keys are tried for eligible quota/rate-limit errors
-
-## Not yet implemented / must not be advertised as complete
-- Khmer speech synthesis / dubbed audio track
-- Speaker diarization and male/female voice assignment
-- OCR detection and automatic blur/masking of on-screen Chinese/English/Thai/Vietnamese/Japanese/Korean text
-- Automatic story-title detection and placement
-- Automatic 9:16 crop/export controls
-These need separate tested OCR, TTS, diarization, and video-compositing modules.
+## Implemented
+- Video upload with a 1 GB default limit (configurable with `MAX_UPLOAD_BYTES`).
+- FFmpeg audio extraction and chunking.
+- Gemini audio transcription and Khmer translation with timestamps.
+- Khmer male/female neural TTS selection per translated segment.
+- Mix Khmer dubbing with low-volume original audio.
+- Optional 9:16 center crop or keep original aspect ratio.
+- Khmer SRT generation and subtitle burn-in (falls back to dubbed MP4 if subtitle rendering fails).
+- Job status/progress and MP4/SRT download endpoints.
 
 ## Deploy on Render
-1. Create a Web Service from this repository.
-2. Runtime: Docker; Root Directory: `server`.
-3. Attach a persistent disk mounted at `/var/data`.
-4. Add `GEMINI_API_KEYS` in Render Environment (comma-separated keys). Never put keys in the Android app.
-5. Set `MAX_UPLOAD_BYTES`, `AUDIO_CHUNK_SECONDS`, and choose a paid instance with enough RAM/CPU/disk for long videos.
-6. Deploy and test `/api/health`.
+1. Create a Web Service from this repository using the included `render.yaml` (Dockerfile at repository root).
+2. Attach the persistent disk at `/var/data`.
+3. Add `GEMINI_API_KEY` or comma-separated `GEMINI_API_KEYS` in Render Environment. Never put API keys in the Android interface.
+4. Optional environment variables: `GEMINI_MODEL` (default `gemini-2.5-flash`), `AUDIO_CHUNK_SECONDS` (default 180), `MAX_UPLOAD_BYTES` (default 1 GiB), and `PORT` (default 10000).
+5. Deploy and open `/api/health` to confirm the service and Gemini configuration.
 
-## Important
-- This source is not a compiled APK.
-- The app is a web app that can be opened on Android. A signed APK requires an Android wrapper/build pipeline and signing key.
-- Job state is currently in memory. For reliable multi-hour production jobs, add Redis/PostgreSQL durable queueing and restart recovery.
-- API key rotation does not bypass Google's account quota or billing limits.
-- Test with short videos before attempting 1–2 hour files.
+## Limitations
+- Speaker gender is estimated by Gemini per dialogue segment; it is not full speaker diarization and cannot guarantee consistent voice identity for every character.
+- OCR-based masking/replacement of Chinese on-screen text and automatic story-title extraction are not implemented in this revision.
+- Jobs are held in process memory. A service restart loses active job status; persistent queue/recovery should be added before production use.
+- This repository is a web app/backend, not a signed Android APK. APK packaging requires an Android wrapper and signing process.
+- Long videos require a suitable paid Render instance, adequate disk, and Gemini API quota. Test short clips first.
