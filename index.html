@@ -40,7 +40,7 @@ a{color:#6fe6d4} .pill{display:inline-block;padding:4px 9px;border-radius:30px;b
 <button class="secondary" id="check">ពិនិត្យការតភ្ជាប់</button><div class="small" id="health">មិនទាន់បានពិនិត្យ</div>
 </section>
 <section class="card"><h2>🧩 មុខងារបន្ថែម</h2>
-<p class="small">កំណែនេះអាចបកប្រែសំឡេងទៅជា SRT ខ្មែរ និងដាក់ Subtitle ចូល MP4។ ការបង្កើតសំឡេងនិយាយខ្មែរ TTS, ការបែងចែកសំឡេងប្រុស/ស្រីតាមតួអង្គ និង OCR ព្រិលអក្សរលើរូបភាព ត្រូវការម៉ូឌុលបន្ថែម មុនពេលអាចប្រើបានពិតប្រាកដ។</p>
+<p class="small">កំណែនេះអាចបកប្រែសំឡេងទៅជាអក្សរខ្មែរ បង្កើតសំឡេងខ្មែរប្រុស/ស្រីតាមការវាយតម្លៃរបស់ AI និងដាក់ Subtitle ក្នុង MP4។ ការបំបាត់អក្សរចិនដោយ OCR និងការសម្គាល់តួអង្គឱ្យបានត្រឹមត្រូវខ្ពស់ ត្រូវការម៉ូឌុលបន្ថែម។</p>
 </section>
 </main>
 <script>
@@ -49,7 +49,7 @@ const saved=localStorage.getItem('bk-server');if(saved)$('server').value=saved;
 $('videoFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);$('preview').innerHTML='';const v=document.createElement('video');v.src=u;v.controls=true;$('preview').append(v);});
 function base(){return $('server').value.trim().replace(/\/+$/,'')}
 $('check').onclick=async()=>{try{localStorage.setItem('bk-server',base());const r=await fetch(base()+'/api/health');const j=await r.json();$('health').textContent=j.ok?'Connected · '+j.service+' · Gemini: '+j.geminiConfigured:'Server error';}catch(e){$('health').textContent='មិនអាចភ្ជាប់ Server បាន: '+e.message}};
-$('start').onclick=async()=>{const f=$('videoFile').files[0];if(!f)return alert('សូមជ្រើសរើសវីដេអូ');if(!base())return alert('សូមបញ្ចូល Server URL');const fd=new FormData();fd.append('video',f);fd.append('sourceLanguage',$('language').value);$('status').textContent='កំពុងផ្ទុកវីដេអូ…';$('start').disabled=true;try{const r=await fetch(base()+'/api/jobs',{method:'POST',body:fd});const j=await r.json();if(!r.ok)throw Error(j.error||'Upload failed');jobId=j.jobId;poll=setInterval(checkJob,5000);checkJob();}catch(e){$('status').textContent=e.message;$('start').disabled=false}};
+$('start').onclick=async()=>{const f=$('videoFile').files[0];if(!f)return alert('សូមជ្រើសរើសវីដេអូ');if(!base())return alert('សូមបញ្ចូល Server URL');const fd=new FormData();fd.append('video',f);fd.append('sourceLanguage',$('language').value);fd.append('ratio',$('ratio').value);$('status').textContent='កំពុងផ្ទុកវីដេអូ…';$('start').disabled=true;try{const r=await fetch(base()+'/api/jobs',{method:'POST',body:fd});const j=await r.json();if(!r.ok)throw Error(j.error||'Upload failed');jobId=j.jobId;poll=setInterval(checkJob,5000);checkJob();}catch(e){$('status').textContent=e.message;$('start').disabled=false}};
 async function checkJob(){if(!jobId)return;try{const r=await fetch(base()+'/api/jobs/'+jobId);const j=await r.json();$('status').textContent=(j.stage||j.status)+'\n'+(j.progress||0)+'%'+(j.error?'\n'+j.error:'');$('bar').style.width=(j.progress||0)+'%';if(j.status==='completed'||j.status==='error'){clearInterval(poll);$('start').disabled=false;}}catch(e){$('status').textContent=e.message}}
 $('getSrt').onclick=()=>jobId&&(location.href=base()+'/api/jobs/'+jobId+'/subtitles');
 $('getMp4').onclick=()=>jobId&&(location.href=base()+'/api/jobs/'+jobId+'/download');
