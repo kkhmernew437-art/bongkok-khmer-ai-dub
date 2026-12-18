@@ -8,6 +8,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY src.js ./
+COPY index.html ./
+COPY manifest.webmanifest ./
 
 ENV NODE_ENV=production
 ENV PORT=10000
