@@ -265,7 +265,7 @@ function createSrt(subtitles, output) {
   fs.writeFileSync(output, content, 'utf8');
 }
 
-async function createDubbedAudio(video, subtitles, dir, output) {
+async function createDubbedAudio(video, subtitles, dir, output, ratio = 'original') {
   const voiceFiles = [];
 
   for (let i = 0; i < subtitles.length; i++) {
@@ -324,6 +324,7 @@ async function createDubbedAudio(video, subtitles, dir, output) {
     '-filter_complex', filters.join(';'),
     '-map', '0:v:0',
     '-map', '[aout]',
+    ...(ratio === '9:16' ? ['-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920'] : []),
     '-c:v', 'libx264',
     '-preset', 'veryfast',
     '-crf', '23',
@@ -333,3 +334,168 @@ async function createDubbedAudio(video, subtitles, dir, output) {
     output
   ]);
                                }
+
+
+// -------------------------
+// HTTP API and background jobs
+// -------------------------
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'bongkok-khmer-ai-dub',
+    geminiConfigured: getApiKeys().length > 0,
+    ffmpegConfigured: true,
+    version: '3.1.0'
+  });
+});
+
+app.post('/api/jobs', (req, res, next) => {
+  upload.single('video')(req, res, async error => {
+    if (error) {
+      const message = error.code === 'LIMIT_FILE_SIZE'
+        ? 'វីដេអូធំពេក។ សូមពិនិត្យ MAX_UPLOAD_BYTES នៅ Render Environment'
+        : error.message || 'មិនអាចផ្ទុកវីដេអូបានទេ';
+      return res.status(400).json({ error: message });
+    }
+    if (!req.file) return res.status(400).json({ error: 'សូមជ្រើសរើសឯកសារវីដេអូជាមុន' });
+    const sourceLanguage = String(req.body.sourceLanguage || 'auto').slice(0, 40);
+    const ratio = req.body.ratio === '9:16' ? '9:16' : 'original';
+    const id = nanoid(14);
+    const dir = path.join(JOB_DIR, id);
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const ext = path.extname(req.file.originalname || '').toLowerCase();
+      const input = path.join(dir, 'source' + (ext || '.mp4'));
+      fs.renameSync(req.file.path, input);
+      const job = {
+        id, status: 'processing', stage: 'បានទទួលវីដេអូ',
+        progress: 2, message: 'កំពុងរៀបចំវីដេអូ',
+        sourceLanguage, ratio, input, dir,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      jobs.set(id, job);
+      saveJob(job);
+      res.status(202).json({ jobId: id, status: job.status });
+      processJob(id).catch(err => {
+        const current = jobs.get(id);
+        if (current) updateJob(id, {
+          status: 'error',
+          stage: 'មានបញ្ហា',
+          progress: 0,
+          error: err?.message || 'ដំណើរការបរាជ័យ'
+        });
+        console.error('Job failed:', id, err);
+      });
+    } catch (err) {
+      try { fs.unlinkSync(req.file.path); } catch {}
+      next(err);
+    }
+  });
+});
+
+async function processJob(id) {
+  const job = jobs.get(id);
+  if (!job) throw new Error('រកមិនឃើញការងារនេះទេ');
+  const dir = job.dir;
+  updateJob(id, { stage: 'កំពុងដកសំឡេងពីវីដេអូ', progress: 8, message: 'កំពុងដកសំឡេង' });
+  await extractAudio(job.input, dir);
+
+  const chunks = fs.readdirSync(dir)
+    .filter(name => /^audio-\d{4}\.mp3$/i.test(name))
+    .sort();
+  if (!chunks.length) throw new Error('មិនអាចដកសំឡេងពីវីដេអូបានទេ');
+
+  const chunkSeconds = Number(process.env.AUDIO_CHUNK_SECONDS || 180);
+  let subtitles = [];
+  for (let i = 0; i < chunks.length; i++) {
+    updateJob(id, {
+      stage: `កំពុងស្តាប់ និងបកប្រែសំឡេង ${i + 1}/${chunks.length}`,
+      progress: Math.min(72, 12 + Math.round((i / chunks.length) * 58)),
+      message: 'Gemini កំពុងបកប្រែជាភាសាខ្មែរ'
+    });
+    const rows = await translateAudio(path.join(dir, chunks[i]), job.sourceLanguage, i * chunkSeconds);
+    subtitles.push(...rows);
+  }
+
+  subtitles.sort((a, b) => a.start - b.start);
+  if (!subtitles.length) throw new Error('មិនរកឃើញពាក្យសន្ទនាដែលអាចបកប្រែបានទេ');
+
+  const srtPath = path.join(dir, 'khmer-subtitles.srt');
+  const dubbedPath = path.join(dir, 'khmer-dubbed-temp.mp4');
+  const finalPath = path.join(dir, 'Khmer-Dubbed.mp4');
+
+  updateJob(id, { stage: 'កំពុងបង្កើតសំឡេងខ្មែរ', progress: 76, message: 'កំពុងបង្កើតសំឡេងប្រុស/ស្រីតាមការវាយតម្លៃរបស់ AI' });
+  createSrt(subtitles, srtPath);
+  await createDubbedAudio(job.input, subtitles, dir, dubbedPath, job.ratio);
+
+  updateJob(id, { stage: 'កំពុងដាក់អក្សរខ្មែរលើវីដេអូ', progress: 92, message: 'កំពុងបញ្ចប់ MP4' });
+  const escapedSrt = srtPath.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'");
+  try {
+    await runFFmpeg([
+      '-i', dubbedPath,
+      '-vf', `subtitles='${escapedSrt}':charenc=UTF-8`,
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-crf', '23',
+      '-c:a', 'copy',
+      '-movflags', '+faststart',
+      '-y', finalPath
+    ]);
+  } catch (err) {
+    // Keep a usable dubbed MP4 even if subtitle rendering is unavailable.
+    fs.copyFileSync(dubbedPath, finalPath);
+    console.warn('Subtitle burn-in skipped:', err.message);
+  }
+
+  updateJob(id, {
+    status: 'completed',
+    stage: 'រួចរាល់',
+    progress: 100,
+    message: 'ការបកប្រែ និងបង្កើត MP4 បានបញ្ចប់',
+    result: {
+      subtitles: srtPath,
+      video: finalPath,
+      subtitleCount: subtitles.length,
+      ratio: job.ratio
+    }
+  });
+}
+
+app.get('/api/jobs/:jobId', (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ error: 'រកមិនឃើញការងារនេះទេ' });
+  res.json(safeJob(job));
+});
+
+app.get('/api/jobs/:jobId/subtitles', (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job || job.status !== 'completed' || !job.result?.subtitles) {
+    return res.status(404).json({ error: 'ឯកសារ SRT មិនទាន់រួចរាល់ទេ' });
+  }
+  res.download(job.result.subtitles, 'Khmer-Subtitles.srt');
+});
+
+app.get('/api/jobs/:jobId/download', (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job || job.status !== 'completed' || !job.result?.video) {
+    return res.status(404).json({ error: 'វីដេអូ MP4 មិនទាន់រួចរាល់ទេ' });
+  }
+  res.download(job.result.video, 'Khmer-Dubbed.mp4');
+});
+
+app.get('/', (_req, res) => {
+  res.sendFile(path.join(process.cwd(), 'index.html'));
+});
+app.get('/manifest.webmanifest', (_req, res) => {
+  res.sendFile(path.join(process.cwd(), 'manifest.webmanifest'));
+});
+
+app.use((err, _req, res, _next) => {
+  console.error('API error:', err);
+  res.status(500).json({ error: err?.message || 'Server មានបញ្ហា' });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Bongkok Khmer AI Dub listening on ${PORT}`);
+});
