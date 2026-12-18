@@ -2,8 +2,9 @@ services:
   - type: web
     name: bongkok-khmer-ai-dub
     runtime: docker
-    rootDir: server
     plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /api/health
     disk:
       name: bongkok-khmer-data
